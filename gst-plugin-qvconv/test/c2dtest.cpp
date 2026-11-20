@@ -30,6 +30,7 @@ static const char *outfile = OUTPUT_FILE;
 static bool loop_mode = false;
 static bool exception_mode = false;
 static const char *library_name = NULL;
+static int tp10_ubwc_mode = 0;
 
 int c2d_test_debug_level = C2D_TEST_ERROR | C2D_TEST_WARN | C2D_TEST_INFO;
 
@@ -114,6 +115,8 @@ static int parse_format(const char *arg, int direction)
         format = RGB888;
     else if (!strncmp(arg, "P010", 4))
         format = VENUS_P010;
+    else if (!strncmp(arg, "TP10_UBWC", 9))
+        format = TP10_UBWC;
     else
         return -1;
 
@@ -215,7 +218,8 @@ static struct option longopts[] = {
     { "exception-mode", no_argument, NULL, 'e'}, // 10
     { "load-lib", required_argument, NULL, 'L'}, // 11
     { "input-stride", required_argument, NULL, 's'}, // 12
-    { "help", no_argument, NULL, 'h'}, // 13
+    { "tp10-ubwc-mode", required_argument, NULL, 'u'}, // 13
+    { "help", no_argument, NULL, 'h'}, // 14
     { NULL, 0, NULL, 0}
 };
 
@@ -237,6 +241,7 @@ static void help ()
     printf("  -e --%s for covering branch of handling error\n", longopts[10].name);
     printf("  -L --%s=SO library name for branch coverage\n", longopts[11].name);
     printf("  -s --%s=STRIDE in [width*bpp, GBM-aligned stride]\n", longopts[12].name);
+    printf("  -u --%s=handle TP10 UBWC stream as 0:none,1:ctu32 smallbias\n", longopts[13].name);
     printf("  -h --help\n");
     printf("Example:\n  ");
     printf("mm-c2d-test -n 10 -i 1280x720 -o 640x480 -I 720p.uyvy -O 480p.nv12 -f UYVY -F NV12\n");
@@ -249,7 +254,7 @@ static int parse_args(int argc, char **argv)
 {
     int command;
 
-    while ((command = getopt_long(argc, argv, "n:i:o:I:O:f:F:c:r:leL:s:h", longopts, NULL)) != -1) {
+    while ((command = getopt_long(argc, argv, "n:i:o:I:O:f:F:c:r:leL:s:u:h", longopts, NULL)) != -1) {
         switch (command) {
         case 'n':
             num_frames = atoi(optarg);
@@ -321,6 +326,9 @@ static int parse_args(int argc, char **argv)
                 return -1;
             }
             break;
+        case 'u':
+            tp10_ubwc_mode = atoi(optarg);
+            break;
         case 'h':
             help ();
             break;
@@ -338,7 +346,7 @@ static int parse_args(int argc, char **argv)
     return 0;
 }
 
-static bool fill_gbm_format_info(C2DBuffer *c2d_buf, int format, int width, int height)
+static bool fill_gbm_format_info(C2DBuffer *c2d_buf, int format, int width, int height, bool height_align32)
 {
     if (!c2d_buf)
         return false;
@@ -369,6 +377,9 @@ static bool fill_gbm_format_info(C2DBuffer *c2d_buf, int format, int width, int 
     case VENUS_P010:
         c2d_buf->gbm_format = GBM_FORMAT_P010;
         break;
+    case TP10_UBWC:
+        c2d_buf->gbm_format = GBM_FORMAT_YCbCr_420_TP10_UBWC;
+        break;
     default:
         c2d_error("Not support format %d", format);
         return false;
@@ -376,6 +387,8 @@ static bool fill_gbm_format_info(C2DBuffer *c2d_buf, int format, int width, int 
 
     c2d_buf->width = width;
     c2d_buf->height = height;
+    if (height_align32)
+        c2d_buf->height = ALIGN (height, ALIGN32);
 
     return true;
 }
@@ -416,6 +429,9 @@ static int calc_stride(int format, int width, int height)
     case VENUS_P010:
       stride = VENUS_Y_STRIDE(COLOR_FMT_P010, width);
       break;
+    case TP10_UBWC:
+      stride = VENUS_Y_STRIDE(COLOR_FMT_NV12_BPP10_UBWC, width);
+      break;
     default:
       c2d_error ("not support format %d", format);
       break;
@@ -429,6 +445,8 @@ static bool fill_c2d_format_info(C2dFormat *src, C2dFormat *dst)
     src->format = (ColorConvertFormat)in_format;
     src->width = input_width;
     src->height = input_height;
+    if (in_format == TP10_UBWC && tp10_ubwc_mode)
+        src->height = ALIGN (input_height, ALIGN32);
 
     if (input_stride) {
         if (validate_stride(input_stride))
@@ -461,8 +479,12 @@ static bool open_c2d_converter(C2dConverter **c2d, C2DBuffer *in, C2DBuffer *out
     if (!c2d || !in || !out)
         return false;
 
-    fill_gbm_format_info(in, in_format, input_width, input_height);
-    fill_gbm_format_info(out, out_format, output_width, output_height);
+    if (in_format == TP10_UBWC && tp10_ubwc_mode)
+        fill_gbm_format_info(in, in_format, input_width, input_height, 1);
+    else
+        fill_gbm_format_info(in, in_format, input_width, input_height, 0);
+
+    fill_gbm_format_info(out, out_format, output_width, output_height, 0);
 
     c2d_info("Load lib name: %s", library_name);
     //qvconv_set_lib_names(library_name, NULL, NULL);
@@ -483,8 +505,17 @@ static bool open_c2d_converter(C2dConverter **c2d, C2DBuffer *in, C2DBuffer *out
     }
 
     c2d_debug("Apply crop: x=%d, y=%d, w=%d, h=%d", crop_x,crop_y,crop_width,crop_height);
-    pc2d->setSrcCrop(crop_x, crop_y, crop_width, crop_height);
-
+    if (in_format == TP10_UBWC && tp10_ubwc_mode) {
+        if (!(crop_x | crop_y | crop_width | crop_height)) {
+        c2d_info("need to crop(%d x %d) in (%d x %d) for TP10 format ctu32 case automatically",
+                input_width, input_height, input_width, ALIGN(input_height, ALIGN32));
+            pc2d->setSrcCrop(0, 0, input_width, input_height);
+        } else {
+            pc2d->setSrcCrop(crop_x, crop_y, crop_width, crop_height);
+        }
+    } else {
+        pc2d->setSrcCrop(crop_x, crop_y, crop_width, crop_height);
+    }
     c2d_debug("Apply flip method=%d", flip_method);
     pc2d->setFlip(1 << flip_method);
 
@@ -654,6 +685,30 @@ static bool read_p010_frame(int fd, void *buf)
     return true;
 }
 
+static bool read_tp10_ubwc_frame(int fd, void *buf)
+{
+    ssize_t size;
+    ssize_t bytes_read;
+
+    if (tp10_ubwc_mode)
+        size = (ssize_t)VENUS_BUFFER_SIZE_USED(COLOR_FMT_NV12_BPP10_UBWC,
+                input_width, ALIGN(input_height, ALIGN32), 0);
+    else
+        size = (ssize_t)VENUS_BUFFER_SIZE_USED(COLOR_FMT_NV12_BPP10_UBWC,
+                input_width, input_height, 0);
+
+    c2d_debug("Input width=%d height=%d size=%ld tp10_ubwc_mode=%d",
+            input_width, input_height, size, tp10_ubwc_mode);
+
+    bytes_read = read(fd, buf, size);
+    if (bytes_read != size) {
+        c2d_error("bytes read: %ld, expected: %ld", bytes_read, size);
+        return false;
+    }
+
+    return true;
+}
+
 static bool read_raw_frame_from_file(int fd, void *buf, int format)
 {
     bool status = false;
@@ -678,6 +733,9 @@ static bool read_raw_frame_from_file(int fd, void *buf, int format)
         break;
     case VENUS_P010:
         status = read_p010_frame(fd, buf);
+        break;
+    case TP10_UBWC:
+        status = read_tp10_ubwc_frame(fd, buf);
         break;
     default:
         c2d_error("Not support format: %d", format);
@@ -856,7 +914,16 @@ int main(int argc, char** argv)
     c2d_info("Crop x,y,w,h: %d,%d,%d,%d", crop_x, crop_y, crop_width, crop_height);
     c2d_info("Flip method: %d", flip_method);
     c2d_info("Loop mode: %d", loop_mode);
+    c2d_info("TP10 UBWC mode: %d", tp10_ubwc_mode);
     c2d_info("Exception mode: %d", exception_mode);
+
+    // Don't need to set tp10_ubwc_mode for align32(height) = align16(height),
+    if (in_format == TP10_UBWC && tp10_ubwc_mode && (input_height % 32) > 16 )
+    {
+        c2d_error("Don't need to set TP10 UBWC mode for input height %d", input_height);
+        status = false;
+        goto out;
+    }
 
     if (!exception_mode)
         status = c2d_unit_test_params_from_cli();
