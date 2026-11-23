@@ -1315,7 +1315,7 @@ gst_qvidc_config_pool (GstVideoEncoder * encoder, GstQuery * query,
     GstBufferPoolAcquireParamsExt params_ext;
     memset (&params_ext, 0, sizeof (GstBufferPoolAcquireParamsExt));
     params_ext.params.flags = GST_BUFFER_POOL_ACQUIRE_FLAG_DONTWAIT;
-    ret = gst_buffer_pool_acquire_buffer (pool, &buffer, &params_ext);
+    ret = gst_buffer_pool_acquire_buffer (pool, &buffer, (GstBufferPoolAcquireParams *)&params_ext);
     if (ret == GST_FLOW_OK) {
       memory = gst_buffer_peek_memory (buffer, 0);
       if (memory) {
@@ -1555,7 +1555,7 @@ gst_qvidc_venc_acquire_buffer (GstVideoEncoder * encoder, BUFFER_PORT_TYPE port,
     }
     g_mutex_unlock (&enc->pending_lock);
 
-    ret = gst_buffer_pool_acquire_buffer (pool, buffer, params_ext);
+    ret = gst_buffer_pool_acquire_buffer (pool, buffer, (GstBufferPoolAcquireParams *)params_ext);
     if (ret == GST_FLOW_OK && *buffer != NULL) {
       break;
     }
