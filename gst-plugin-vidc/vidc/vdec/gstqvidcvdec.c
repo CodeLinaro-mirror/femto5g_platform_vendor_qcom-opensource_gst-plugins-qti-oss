@@ -731,7 +731,7 @@ gst_qvidc_vdec_config_pool (GstVideoDecoder * decoder, GstQuery * query,
     GstBufferPoolAcquireParamsExt params_ext;
     memset (&params_ext, 0, sizeof (GstBufferPoolAcquireParamsExt));
     params_ext.params.flags = GST_BUFFER_POOL_ACQUIRE_FLAG_DONTWAIT;
-    ret = gst_buffer_pool_acquire_buffer (pool, &buffer, &params_ext);
+    ret = gst_buffer_pool_acquire_buffer (pool, &buffer, (GstBufferPoolAcquireParams *)&params_ext);
     if (ret == GST_FLOW_OK) {
       memory = gst_buffer_peek_memory (buffer, 0);
       if (memory) {
@@ -926,7 +926,7 @@ gst_qvidc_vdec_acquire_buffer (GstVideoDecoder * decoder, BUFFER_PORT_TYPE port,
     }
     g_mutex_unlock (&dec->pending_lock);
 
-    ret = gst_buffer_pool_acquire_buffer (pool, buffer, params_ext);
+    ret = gst_buffer_pool_acquire_buffer (pool, buffer, (GstBufferPoolAcquireParams *)params_ext);
     if (ret == GST_FLOW_OK && *buffer != NULL) {
       break;
     }
@@ -1871,7 +1871,7 @@ handle_video_event (const void *handle, EVENT_TYPE type, void *data)
         GstBufferPoolAcquireParamsExt params_ext;
         memset (&params_ext, 0, sizeof (GstBufferPoolAcquireParamsExt));
         params_ext.params.flags = GST_BUFFER_POOL_ACQUIRE_FLAG_DONTWAIT;
-        ret = gst_buffer_pool_acquire_buffer (pool, &buffer, &params_ext);
+        ret = gst_buffer_pool_acquire_buffer (pool, &buffer, (GstBufferPoolAcquireParams *)&params_ext);
         if (ret == GST_FLOW_OK) {
           GST_DEBUG_OBJECT (dec, "array add %p from pool %p", buffer, pool);
           g_ptr_array_add (buffers, buffer);

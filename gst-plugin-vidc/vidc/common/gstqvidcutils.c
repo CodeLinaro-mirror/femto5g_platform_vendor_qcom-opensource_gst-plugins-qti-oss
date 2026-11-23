@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BSD-3-Clause-Clear
 
 #include "gstqvidcutils.h"
+#include <gst/allocators/gstdmabuf.h>
 
 GST_DEBUG_CATEGORY_EXTERN (qvidcutils_debug);
 #define GST_CAT_DEFAULT qvidcutils_debug

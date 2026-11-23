@@ -78,8 +78,12 @@ steal_gst_buf (gpointer key, gpointer value, gpointer data)
 }
 
 static gboolean
-release_gst_buf (gint64 * key, GstBuffer * buffer, GstBufferPool * pool)
+release_gst_buf (gpointer k, gpointer value, gpointer user_data)
 {
+  gint64 * key = (gint64 *)k;
+  GstBuffer * buffer = (GstBuffer *)value;
+  GstBufferPool * pool = (GstBufferPool *)user_data;
+
   gint64 vkey = *key;
   gint fd = (vkey >> 32) & 0xFFFFFFFF;
   gint meta_fd = vkey & 0xFFFFFFFF;
