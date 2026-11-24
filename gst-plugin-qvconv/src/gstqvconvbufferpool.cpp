@@ -56,7 +56,11 @@ bool gst_qvconv_alloc_c2d_buf (C2dConverter *c2d, C2DBuffer *c2d_buf, const GstV
 
   switch (gst_qvconv_get_format_from_info (info)) {
   case GST_MAKE_FOURCC ('N', 'V', '1', '2'):
-    c2d_buf->gbm_format = GBM_FORMAT_NV12;
+    if (GST_VIDEO_INFO_FORMAT (info) == GST_VIDEO_FORMAT_NV12_10LE32) {
+      c2d_buf->gbm_format = GBM_FORMAT_YCbCr_420_TP10_UBWC;
+    } else {
+      c2d_buf->gbm_format = GBM_FORMAT_NV12;
+    }
     if (ubwc_flags)
       c2d_buf->ubwc_flags = TRUE;
     break;
@@ -86,6 +90,19 @@ bool gst_qvconv_alloc_c2d_buf (C2dConverter *c2d, C2DBuffer *c2d_buf, const GstV
   c2d_buf->height = GST_VIDEO_INFO_HEIGHT (info);
   c2d_buf->size = GST_VIDEO_INFO_SIZE (info);
 
+  //Judge and revise height for TP10 ubwc special CTU32 case
+  if (GST_VIDEO_INFO_FORMAT (info) == GST_VIDEO_FORMAT_NV12_10LE32) {
+    gsize height_align16 = GST_ROUND_UP_N(GST_VIDEO_INFO_HEIGHT (info), 16);
+    gsize height_align32 = GST_ROUND_UP_N(GST_VIDEO_INFO_HEIGHT (info), 32);
+    gsize revise_size = VENUS_BUFFER_SIZE_USED(COLOR_FMT_NV12_BPP10_UBWC,
+                                      GST_VIDEO_INFO_WIDTH (info), height_align32, 0);
+
+    if (GST_VIDEO_INFO_SIZE (info) == revise_size && height_align16 != height_align32) {
+      //it's special CTU32 case
+      c2d_buf->height = height_align32;
+    }
+  }
+
   if (!c2d->allocateBuffer (c2d_buf)) {
     SG_ERR_LITE ("failed to allocate c2d buffer");
     return false;
@@ -107,7 +124,6 @@ gst_qvconv_memory_map (GstQvconvMemory * memory, gsize maxsize,
     GstMapFlags flags)
 {
   C2DBuffer *c2d_buf = &memory->c2d_buf;
-  //OMX_QCOM_PLATFORM_PRIVATE_PMEM_INFO *pmem_info = &memory->pmem_info;
 
   g_atomic_pointer_set (&memory->pointer, c2d_buf->ptr);
   return g_atomic_pointer_get (&memory->pointer);
@@ -149,27 +165,11 @@ gst_qvconv_memory_new (GstQvconvAllocator * allocator,
     C2DBuffer *c2d_buf, guint mem_valid_size)
 {
   GstMemory *mem;
-  //OMX_QCOM_PLATFORM_PRIVATE_PMEM_INFO *pmem_info;
   GstQvconvMemory *memory = g_slice_new0 (GstQvconvMemory);
 
   gst_mini_object_init (GST_MINI_OBJECT_CAST (memory),
       GST_MINI_OBJECT_FLAG_LOCKABLE, GST_TYPE_QVCONV_MEMORY, NULL, NULL,
       (GstMiniObjectFreeFunction) gst_qvconv_memory_free);
-
-#if 0
-  /* fill pmem info
-   * FIXME: the info should be filled in allocator_alloc.
-   * While the offset is not returned in c2d allocatebuffer
-   * and simply the case of no allocator.
-   * TODO: To merge c2d_buf and pmem_info.
-   */
-  pmem_info = &memory->pmem_info;
-  pmem_info->pmem_fd = c2d_buf->fd;
-  pmem_info->offset = 0;
-  pmem_info->size = c2d_buf->size;
-  pmem_info->mapped_size = c2d_buf->size;
-  pmem_info->buffer = c2d_buf->ptr;
-#endif
 
   memory->c2d_buf = *c2d_buf;
 
@@ -504,7 +504,6 @@ gst_qvconv_dmabuf_memory_new (GstQvconvDmaBufAllocator * allocator,
     C2DBuffer *c2d_buf, guint mem_valid_size)
 {
   GstMemory *mem;
-  //OMX_QCOM_PLATFORM_PRIVATE_PMEM_INFO *pmem_info;
   GstQvconvMemory *memory = g_slice_new0 (GstQvconvMemory);
 
   mem = gst_dmabuf_allocator_alloc_with_flags (GST_ALLOCATOR_CAST(allocator), c2d_buf->fd, c2d_buf->size,
@@ -516,21 +515,6 @@ gst_qvconv_dmabuf_memory_new (GstQvconvDmaBufAllocator * allocator,
 
   gst_mini_object_set_qdata (GST_MINI_OBJECT_CAST (mem),
       GST_QVCONV_PRIVATE_DATA, memory, (GDestroyNotify)gst_qvconv_dmabuf_memory_free);
-
-#if 0
-  /* fill pmem info
-   * FIXME: the info should be filled in allocator_alloc.
-   * While the offset is not returned in c2d allocatebuffer
-   * and simply the case of no allocator.
-   * TODO: To merge c2d_buf and pmem_info.
-   */
-  pmem_info = &memory->pmem_info;
-  pmem_info->pmem_fd = c2d_buf->fd;
-  pmem_info->offset = 0;
-  pmem_info->size = c2d_buf->size;
-  pmem_info->mapped_size = c2d_buf->size;
-  pmem_info->buffer = c2d_buf->ptr;
-#endif
 
   memory->c2d_buf = *c2d_buf;
   memory->memory.allocator = GST_ALLOCATOR_CAST(gst_object_ref (allocator));
