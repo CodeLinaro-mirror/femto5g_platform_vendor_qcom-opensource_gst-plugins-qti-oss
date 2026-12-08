@@ -96,6 +96,9 @@ GST_DEBUG_CATEGORY (gst_qcodec2_venc_debug);
 #define DEFAULT_INIT_QUANT_B_FRAMES               (0xffffffff)
 #define DEFAULT_INPUTCOPY                         (FALSE)
 #define DEFAULT_VUI_TIMINGINFO_ENABLE             (FALSE)
+/* Default I/P/B QP min/max unspecified sentinels. */
+#define DEFAULT_MIN_QP                            (C2_QP_MIN_UNSPECIFIED)
+#define DEFAULT_MAX_QP                            (C2_QP_MAX_UNSPECIFIED)
 
 /* class initialization */
 G_DEFINE_TYPE (GstQcodec2Venc, gst_qcodec2_venc, GST_TYPE_VIDEO_ENCODER);
@@ -718,8 +721,8 @@ make_header_mode_param (gboolean header_mode)
 }
 
 static ConfigParams
-make_qp_ranges_param (guint32 min_i_qp, guint32 max_i_qp, guint32 min_p_qp,
-    guint32 max_p_qp, guint32 min_b_qp, guint32 max_b_qp)
+make_qp_ranges_param (gint32 min_i_qp, gint32 max_i_qp, gint32 min_p_qp,
+    gint32 max_p_qp, gint32 min_b_qp, gint32 max_b_qp)
 {
   ConfigParams param;
 
@@ -1700,14 +1703,20 @@ gst_qcodec2_venc_set_format (GstVideoEncoder * encoder,
     g_ptr_array_add (config, &inline_header);
   }
 
-  qp_ranges = make_qp_ranges_param (enc->min_qp_i_frames, enc->max_qp_i_frames,
-      enc->min_qp_p_frames, enc->max_qp_p_frames,
-      enc->min_qp_b_frames, enc->max_qp_b_frames);
-  g_ptr_array_add (config, &qp_ranges);
-  GST_DEBUG_OBJECT (enc, "set quant ranges I:[%u,%u], P:[%u,%u], B:[%u,%u]",
-      enc->min_qp_i_frames, enc->max_qp_i_frames,
-      enc->min_qp_p_frames, enc->max_qp_p_frames,
-      enc->min_qp_b_frames, enc->max_qp_b_frames);
+  /* Send only the bounds the client set via the min/max-quant-*-frames properties,
+   * leave the rest for the driver to clamp to the codec's valid QP range. */
+  if (enc->min_qp_i_frames != DEFAULT_MIN_QP || enc->max_qp_i_frames != DEFAULT_MAX_QP ||
+      enc->min_qp_p_frames != DEFAULT_MIN_QP || enc->max_qp_p_frames != DEFAULT_MAX_QP ||
+      enc->min_qp_b_frames != DEFAULT_MIN_QP || enc->max_qp_b_frames != DEFAULT_MAX_QP) {
+    qp_ranges = make_qp_ranges_param (enc->min_qp_i_frames, enc->max_qp_i_frames,
+        enc->min_qp_p_frames, enc->max_qp_p_frames,
+        enc->min_qp_b_frames, enc->max_qp_b_frames);
+    g_ptr_array_add (config, &qp_ranges);
+    GST_DEBUG_OBJECT (enc, "set quant ranges I:[%d,%d], P:[%d,%d], B:[%d,%d]",
+        enc->min_qp_i_frames, enc->max_qp_i_frames,
+        enc->min_qp_p_frames, enc->max_qp_p_frames,
+        enc->min_qp_b_frames, enc->max_qp_b_frames);
+  }
 
   if ((enc->quant_i_frames != DEFAULT_INIT_QUANT_I_FRAMES) ||
       (enc->quant_p_frames != DEFAULT_INIT_QUANT_P_FRAMES) ||
@@ -2922,22 +2931,22 @@ gst_qcodec2_venc_set_property (GObject * object, guint prop_id,
       enc->inline_sps_pps_headers = g_value_get_boolean (value);
       break;
     case PROP_MIN_QP_I_FRAMES:
-      enc->min_qp_i_frames = g_value_get_uint (value);
+      enc->min_qp_i_frames = g_value_get_int (value);
       break;
     case PROP_MAX_QP_I_FRAMES:
-      enc->max_qp_i_frames = g_value_get_uint (value);
+      enc->max_qp_i_frames = g_value_get_int (value);
       break;
     case PROP_MIN_QP_P_FRAMES:
-      enc->min_qp_p_frames = g_value_get_uint (value);
+      enc->min_qp_p_frames = g_value_get_int (value);
       break;
     case PROP_MAX_QP_P_FRAMES:
-      enc->max_qp_p_frames = g_value_get_uint (value);
+      enc->max_qp_p_frames = g_value_get_int (value);
       break;
     case PROP_MIN_QP_B_FRAMES:
-      enc->min_qp_b_frames = g_value_get_uint (value);
+      enc->min_qp_b_frames = g_value_get_int (value);
       break;
     case PROP_MAX_QP_B_FRAMES:
-      enc->max_qp_b_frames = g_value_get_uint (value);
+      enc->max_qp_b_frames = g_value_get_int (value);
       break;
     case PROP_INIT_QUANT_I_FRAMES:
       enc->quant_i_frames = g_value_get_uint (value);
@@ -3077,22 +3086,22 @@ gst_qcodec2_venc_get_property (GObject * object, guint prop_id,
       g_value_set_boolean (value, enc->inline_sps_pps_headers);
       break;
     case PROP_MIN_QP_I_FRAMES:
-      g_value_set_uint (value, enc->min_qp_i_frames);
+      g_value_set_int (value, enc->min_qp_i_frames);
       break;
     case PROP_MAX_QP_I_FRAMES:
-      g_value_set_uint (value, enc->max_qp_i_frames);
+      g_value_set_int (value, enc->max_qp_i_frames);
       break;
     case PROP_MIN_QP_P_FRAMES:
-      g_value_set_uint (value, enc->min_qp_p_frames);
+      g_value_set_int (value, enc->min_qp_p_frames);
       break;
     case PROP_MAX_QP_P_FRAMES:
-      g_value_set_uint (value, enc->max_qp_p_frames);
+      g_value_set_int (value, enc->max_qp_p_frames);
       break;
     case PROP_MIN_QP_B_FRAMES:
-      g_value_set_uint (value, enc->min_qp_b_frames);
+      g_value_set_int (value, enc->min_qp_b_frames);
       break;
     case PROP_MAX_QP_B_FRAMES:
-      g_value_set_uint (value, enc->max_qp_b_frames);
+      g_value_set_int (value, enc->max_qp_b_frames);
       break;
     case PROP_INIT_QUANT_I_FRAMES:
       g_value_set_uint (value, enc->quant_i_frames);
@@ -3384,44 +3393,47 @@ gst_qcodec2_venc_class_init (GstQcodec2VencClass * klass)
           GST_PARAM_MUTABLE_READY));
 
   g_object_class_install_property (gobject_class, PROP_MIN_QP_I_FRAMES,
-      g_param_spec_uint ("min-quant-i-frames", "Min quant I frames",
-          "Minimum quantization parameter allowed for I-frames, 0 means no limit",
-          0, G_MAXUINT, 0,
+      g_param_spec_int ("min-quant-i-frames", "Min quant I frames",
+          "Minimum QP allowed for I-frames; unset lets the driver choose "
+          "(negative allowed for 10-bit)",
+          G_MININT32, G_MAXINT32, DEFAULT_MIN_QP,
           G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS |
           GST_PARAM_MUTABLE_READY));
 
   g_object_class_install_property (gobject_class, PROP_MAX_QP_I_FRAMES,
-      g_param_spec_uint ("max-quant-i-frames", "Max quant I frames",
-          "Maximum quantization parameter allowed for I-frames, 0 means no limit",
-          0, G_MAXUINT, 0,
+      g_param_spec_int ("max-quant-i-frames", "Max quant I frames",
+          "Maximum QP allowed for I-frames; unset lets the driver choose",
+          G_MININT32, G_MAXINT32, DEFAULT_MAX_QP,
           G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS |
           GST_PARAM_MUTABLE_READY));
 
   g_object_class_install_property (gobject_class, PROP_MIN_QP_P_FRAMES,
-      g_param_spec_uint ("min-quant-p-frames", "Min quant P frames",
-          "Minimum quantization parameter allowed for P-frames, 0 means no limit",
-          0, G_MAXUINT, 0,
+      g_param_spec_int ("min-quant-p-frames", "Min quant P frames",
+          "Minimum QP allowed for P-frames; unset lets the driver choose "
+          "(negative allowed for 10-bit)",
+          G_MININT32, G_MAXINT32, DEFAULT_MIN_QP,
           G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS |
           GST_PARAM_MUTABLE_READY));
 
   g_object_class_install_property (gobject_class, PROP_MAX_QP_P_FRAMES,
-      g_param_spec_uint ("max-quant-p-frames", "Max quant P frames",
-          "Maximum quantization parameter allowed for P-frames, 0 means no limit",
-          0, G_MAXUINT, 0,
+      g_param_spec_int ("max-quant-p-frames", "Max quant P frames",
+          "Maximum QP allowed for P-frames; unset lets the driver choose",
+          G_MININT32, G_MAXINT32, DEFAULT_MAX_QP,
           G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS |
           GST_PARAM_MUTABLE_READY));
 
   g_object_class_install_property (gobject_class, PROP_MIN_QP_B_FRAMES,
-      g_param_spec_uint ("min-quant-b-frames", "Min quant B frames",
-          "Minimum quantization parameter allowed for B-frames, 0 means no limit",
-          0, G_MAXUINT, 0,
+      g_param_spec_int ("min-quant-b-frames", "Min quant B frames",
+          "Minimum QP allowed for B-frames; unset lets the driver choose "
+          "(negative allowed for 10-bit)",
+          G_MININT32, G_MAXINT32, DEFAULT_MIN_QP,
           G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS |
           GST_PARAM_MUTABLE_READY));
 
   g_object_class_install_property (gobject_class, PROP_MAX_QP_B_FRAMES,
-      g_param_spec_uint ("max-quant-b-frames", "Max quant B frames",
-          "Maximum quantization parameter allowed for B-frames, 0 means no limit",
-          0, G_MAXUINT, 0,
+      g_param_spec_int ("max-quant-b-frames", "Max quant B frames",
+          "Maximum QP allowed for B-frames; unset lets the driver choose",
+          G_MININT32, G_MAXINT32, DEFAULT_MAX_QP,
           G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS |
           GST_PARAM_MUTABLE_READY));
 
@@ -3581,12 +3593,12 @@ gst_qcodec2_venc_init (GstQcodec2Venc * enc)
   enc->configured_interval_intraframes = DEFAULT_INTERVAL_INTRAFRAMES;
   enc->inline_sps_pps_headers = DEFAULT_INLINE_HEADERS;
 
-  enc->min_qp_i_frames = 0;
-  enc->max_qp_i_frames = 0;
-  enc->min_qp_p_frames = 0;
-  enc->max_qp_p_frames = 0;
-  enc->min_qp_b_frames = 0;
-  enc->max_qp_b_frames = 0;
+  enc->min_qp_i_frames = DEFAULT_MIN_QP;
+  enc->max_qp_i_frames = DEFAULT_MAX_QP;
+  enc->min_qp_p_frames = DEFAULT_MIN_QP;
+  enc->max_qp_p_frames = DEFAULT_MAX_QP;
+  enc->min_qp_b_frames = DEFAULT_MIN_QP;
+  enc->max_qp_b_frames = DEFAULT_MAX_QP;
   enc->quant_i_frames = DEFAULT_INIT_QUANT_I_FRAMES;
   enc->quant_p_frames = DEFAULT_INIT_QUANT_P_FRAMES;
   enc->quant_b_frames = DEFAULT_INIT_QUANT_B_FRAMES;

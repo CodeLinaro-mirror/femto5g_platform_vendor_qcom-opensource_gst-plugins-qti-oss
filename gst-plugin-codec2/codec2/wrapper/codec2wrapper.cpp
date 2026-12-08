@@ -903,11 +903,39 @@ std::unique_ptr<C2Param> setIPBQPRanges(gpointer param)
     }
 
     ConfigParams* config = (ConfigParams*)param;
-    auto qp_ranges = C2StreamPictureQuantizationTuning::output::AllocUnique(3, 0u);
 
-    qp_ranges->m.values[0] = { I_FRAME, (int32_t)config->qp_ranges.min_i_qp, (int32_t)config->qp_ranges.max_i_qp };
-    qp_ranges->m.values[1] = { P_FRAME, (int32_t)config->qp_ranges.min_p_qp, (int32_t)config->qp_ranges.max_p_qp };
-    qp_ranges->m.values[2] = { B_FRAME, (int32_t)config->qp_ranges.min_b_qp, (int32_t)config->qp_ranges.max_b_qp };
+    /* Send only the client specified (as Android CCodec style). */
+    gboolean set_i = config->qp_ranges.min_i_qp != C2_QP_MIN_UNSPECIFIED ||
+            config->qp_ranges.max_i_qp != C2_QP_MAX_UNSPECIFIED;
+    gboolean set_p = config->qp_ranges.min_p_qp != C2_QP_MIN_UNSPECIFIED ||
+            config->qp_ranges.max_p_qp != C2_QP_MAX_UNSPECIFIED;
+    gboolean set_b = config->qp_ranges.min_b_qp != C2_QP_MIN_UNSPECIFIED ||
+            config->qp_ranges.max_b_qp != C2_QP_MAX_UNSPECIFIED;
+
+    size_t count = 0;
+    if (set_i) count++;
+    if (set_p) count++;
+    if (set_b) count++;
+
+    /* The flex count is fixed at allocation time (this codec2 has no
+     * setFlexCount), so allocate exactly the number of frame types specified. */
+    auto qp_ranges = C2StreamPictureQuantizationTuning::output::AllocUnique(count, 0u);
+    int ix = 0;
+
+    if (set_i) {
+        qp_ranges->m.values[ix++] = { I_FRAME,
+                (int32_t)config->qp_ranges.min_i_qp, (int32_t)config->qp_ranges.max_i_qp };
+    }
+
+    if (set_p) {
+        qp_ranges->m.values[ix++] = { P_FRAME,
+                (int32_t)config->qp_ranges.min_p_qp, (int32_t)config->qp_ranges.max_p_qp };
+    }
+
+    if (set_b) {
+        qp_ranges->m.values[ix++] = { B_FRAME,
+                (int32_t)config->qp_ranges.min_b_qp, (int32_t)config->qp_ranges.max_b_qp };
+    }
 
     return C2Param::Copy(*qp_ranges);
 }

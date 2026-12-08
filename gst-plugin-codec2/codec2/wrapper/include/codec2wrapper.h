@@ -108,6 +108,10 @@ enum color_fmts {
 extern "C" {
 #endif
 
+/* Sentinels marking an I/P/B QP bound not specified */
+#define C2_QP_MIN_UNSPECIFIED           (G_MININT32)
+#define C2_QP_MAX_UNSPECIFIED           (G_MAXINT32)
+
 #define CONFIG_FUNCTION_KEY_PIXELFORMAT "pixelformat"
 #define CONFIG_FUNCTION_KEY_RESOLUTION "resolution"
 #define CONFIG_FUNCTION_KEY_BITRATE "bitrate"
@@ -499,12 +503,12 @@ typedef struct {
         gfloat framerate;
 
         struct {
-            guint32 min_i_qp;
-            guint32 max_i_qp;
-            guint32 min_p_qp;
-            guint32 max_p_qp;
-            guint32 min_b_qp;
-            guint32 max_b_qp;
+            gint32 min_i_qp;
+            gint32 max_i_qp;
+            gint32 min_p_qp;
+            gint32 max_p_qp;
+            gint32 min_b_qp;
+            gint32 max_b_qp;
         } qp_ranges;
 
         struct {
